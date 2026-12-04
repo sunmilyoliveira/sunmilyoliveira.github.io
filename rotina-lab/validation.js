@@ -1,3 +1,4 @@
+// Development-only validation fixture. Not loaded in the application.
 // Development-only syntax fixture; not loaded by the application.
 
 let db={materials:[],users:[],history:[]};
