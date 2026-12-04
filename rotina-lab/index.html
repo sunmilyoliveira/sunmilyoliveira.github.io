@@ -102,39 +102,245 @@ const bottomnav = document.getElementById("bottomnav");
 const form = document.getElementById("authform");
 const errorBox = document.getElementById("autherror");
 const submit = document.getElementById("auth-submit");
+let currentUser = null;
+let currentProfile = null;
+let syncing = false;
+let syncQueue = Promise.resolve();
 app.style.display = "none";
 bottomnav.style.display = "none";
+
+const locToDb = {"Quarentena":"quarantine","Estoque":"stock","Estoque do laboratório":"lab_stock","No laboratório":"in_lab","Em análise":"in_analysis"};
+const locFromDb = Object.fromEntries(Object.entries(locToDb).map(([a,b])=>[b,a]));
+const statusToDb = {"Aguardando":"waiting","Atribuída":"assigned","Em andamento":"in_progress","Parcialmente concluída":"partially_completed","Concluída":"completed"};
+const statusFromDb = Object.fromEntries(Object.entries(statusToDb).map(([a,b])=>[b,a]));
+const levelToDb = {"Alta":"high","Média":"medium","Baixa":"low"};
+const levelFromDb = Object.fromEntries(Object.entries(levelToDb).map(([a,b])=>[b,a]));
+const typeToDb = {"Ativo":"active","Excipiente":"excipient"};
+const typeFromDb = Object.fromEntries(Object.entries(typeToDb).map(([a,b])=>[b,a]));
+const occurrenceToDb = {"Em investigação":"investigation","Com OS":"os","Com OT":"ot","Outra pendência":"other"};
+const occurrenceFromDb = Object.fromEntries(Object.entries(occurrenceToDb).map(([a,b])=>[b,a]));
+
+function setNotice(message, isError=false) {
+  const el = document.getElementById("backendnotice");
+  if (!el) return;
+  el.textContent = message;
+  el.style.background = isError ? "#fdebed" : "#eef5f1";
+  el.style.color = isError ? "#9b3038" : "#47635b";
+}
+function fail(message) { setNotice(message, true); }
+async function invokeTeam(body) {
+  const {data,error} = await supabase.functions.invoke("rotina-lab-team",{body});
+  if (error) throw error;
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+async function loadWorkspace() {
+  const {data: profile,error: profileError} = await supabase.from("profiles")
+    .select("id,full_name,role,active").eq("id",currentUser.id).single();
+  if (profileError || !profile || !profile.active) throw new Error("Perfil não encontrado ou inativo.");
+  currentProfile = profile;
+  role = profile.role;
+  const name = profile.full_name || (currentUser.email || "Usuário").split("@")[0];
+  if (!profile.full_name && role === "admin") {
+    await supabase.from("profiles").update({full_name:name}).eq("id",currentUser.id);
+    currentProfile.full_name = name;
+  }
+  let users = [];
+  if (role === "admin") {
+    const result = await invokeTeam({action:"list"});
+    users = (result.users || []).filter(u=>u.active).map((u,i)=>({
+      id:i+1,name:u.full_name || u.email || "Analista",username:u.email,_uuid:u.id,role:u.role
+    }));
+  } else {
+    users = [{id:1,name,username:currentUser.email,_uuid:currentUser.id,role:"analyst"}];
+  }
+  const {data: materialRows,error: materialError} = await supabase.from("materials")
+    .select("*").eq("status","active").order("created_at",{ascending:false});
+  if (materialError) throw materialError;
+  const {data: analysisRows,error: analysisError} = await supabase.from("analyses")
+    .select("*").order("created_at",{ascending:false});
+  if (analysisError) throw analysisError;
+  const {data: movementRows,error: movementError} = await supabase.from("material_movements")
+    .select("*").order("moved_at",{ascending:false}).limit(50);
+  if (movementError) throw movementError;
+  const materialIds = new Map((materialRows||[]).map((m,i)=>[m.id,i+1]));
+  const materials = (materialRows||[]).map((m,i)=>({
+    id:i+1,_uuid:m.id,_lastLocation:m.location,
+    name:m.name,type:typeFromDb[m.material_class]||"Ativo",
+    criticality:levelFromDb[m.criticality]||"Média",specificity:m.specificity||"",
+    notes:m.general_notes||"",tracking:m.identification_mode==="quantity"?"Quantidade":"Lote",
+    lot:m.lot_code||"",qty:Number(m.quantity||1),location:locFromDb[m.location]||"Quarentena",
+    due:m.planned_exit_date||"",alert:m.alert_days??5,
+    analyses:(analysisRows||[]).filter(a=>a.material_id===m.id).map((a,j)=>({
+      id:j+1,_uuid:a.id,_lastStatus:a.status,_lastOccurrence:a.occurrence_type||"",
+      _lastNotes:a.analyst_notes||"",name:a.analysis_name,
+      owner:users.find(u=>u._uuid===a.assigned_to)?.name||"",
+      status:statusFromDb[a.status]||"Aguardando",
+      issue:occurrenceFromDb[a.occurrence_type]||"",start:a.started_at?new Date(a.started_at).getTime():null,
+      end:a.completed_at?new Date(a.completed_at).getTime():null,notes:a.analyst_notes||""
+    }))
+  }));
+  const {data: events,error: eventsError} = await supabase.from("activity_events")
+    .select("*").order("occurred_at",{ascending:false}).limit(30);
+  if (eventsError) throw eventsError;
+  const history = (events||[]).map(e=>({
+    at:new Date(e.occurred_at).toLocaleString("pt-BR"),
+    what:e.details || e.event_type
+  }));
+  for (const mv of movementRows||[]) history.push({
+    at:new Date(mv.moved_at).toLocaleString("pt-BR"),
+    what:"Movimentação: "+(locFromDb[mv.from_location]||"—")+" → "+(locFromDb[mv.to_location]||"—")
+  });
+  db = {materials,users,history};
+  render();
+  setNotice("Dados carregados do Supabase. Alterações feitas no painel são salvas no banco conforme as permissões do seu perfil.");
+}
+function materialPayload(m) {
+  if (!m._uuid) m._uuid = crypto.randomUUID();
+  return {
+    id:m._uuid,name:m.name,material_class:typeToDb[m.type]||"active",
+    criticality:levelToDb[m.criticality]||"medium",specificity:m.specificity||null,
+    general_notes:m.notes||null,identification_mode:m.tracking==="Quantidade"?"quantity":"lot",
+    lot_code:m.tracking==="Lote"?(m.lot||null):null,
+    quantity:m.tracking==="Quantidade"?Number(m.qty||1):null,
+    unit:m.tracking==="Quantidade"?"unidade":null,
+    location:locToDb[m.location]||"quarantine",planned_exit_date:m.due||null,
+    alert_days:Number(m.alert??5),status:"active",created_by:currentUser.id
+  };
+}
+function analysisPayload(m,a) {
+  if (!a._uuid) a._uuid = crypto.randomUUID();
+  const assigned = db.users.find(u=>u.name===a.owner);
+  return {
+    id:a._uuid,material_id:m._uuid,analysis_name:a.name,
+    assigned_to:assigned?assigned._uuid:null,
+    status:statusToDb[a.status]||"waiting",
+    occurrence_type:occurrenceToDb[a.issue]||null,
+    occurrence_notes:a.issue||null,analyst_notes:a.notes||null,
+    started_at:a.start?new Date(a.start).toISOString():null,
+    completed_at:a.end?new Date(a.end).toISOString():null,
+    duration_seconds:a.start&&a.end?Math.max(0,Math.round((a.end-a.start)/1000)):null,
+    created_by:currentUser.id
+  };
+}
+async function persistWorkspace() {
+  if (!currentUser || syncing) return;
+  syncing = true;
+  try {
+    if (role === "admin") {
+      for (const m of db.materials) {
+        const oldLocation = m._lastLocation;
+        const payload = materialPayload(m);
+        const {error} = await supabase.from("materials").upsert(payload,{onConflict:"id"});
+        if (error) throw error;
+        if (oldLocation && oldLocation !== payload.location) {
+          const {error: moveError} = await supabase.from("material_movements").insert({
+            material_id:m._uuid,from_location:oldLocation,to_location:payload.location,
+            quantity_moved:m.tracking==="Quantidade"?Number(m.qty||1):1,
+            notes:"Movimentação registrada no painel.",moved_by:currentUser.id
+          });
+          if (moveError) throw moveError;
+        }
+        m._lastLocation = payload.location;
+        for (const a of m.analyses) {
+          const row = analysisPayload(m,a);
+          const {error: analysisSaveError} = await supabase.from("analyses").upsert(row,{onConflict:"id"});
+          if (analysisSaveError) throw analysisSaveError;
+          a._lastStatus = row.status;
+          a._lastOccurrence = row.occurrence_type||"";
+          a._lastNotes = row.analyst_notes||"";
+        }
+      }
+    } else {
+      for (const m of db.materials) for (const a of m.analyses) {
+        const row = analysisPayload(m,a);
+        const {error} = await supabase.from("analyses").update({
+          status:row.status,occurrence_type:row.occurrence_type,
+          occurrence_notes:row.occurrence_notes,analyst_notes:row.analyst_notes,
+          started_at:row.started_at,completed_at:row.completed_at,
+          duration_seconds:row.duration_seconds
+        }).eq("id",a._uuid).eq("assigned_to",currentUser.id);
+        if (error) throw error;
+        if (a._lastStatus !== row.status) {
+          const eventMap = {in_progress:"started",partially_completed:"partially_completed",completed:"completed"};
+          const event_type = eventMap[row.status];
+          if (event_type) {
+            const {error:eventError} = await supabase.from("activity_events").insert({
+              analysis_id:a._uuid,event_type,details:a.name+" — "+a.status,occurred_by:currentUser.id
+            });
+            if (eventError) throw eventError;
+          }
+        }
+        a._lastStatus = row.status;
+        a._lastOccurrence = row.occurrence_type||"";
+        a._lastNotes = row.analyst_notes||"";
+      }
+    }
+    setNotice("Alterações sincronizadas com o Supabase.");
+  } catch (error) {
+    fail("Não foi possível salvar no banco: "+(error.message||"erro de conexão")+". Nenhuma alteração deve ser considerada registrada até a confirmação.");
+  } finally { syncing = false; }
+}
+window.save = function(){ syncQueue = syncQueue.then(()=>persistWorkspace()); return syncQueue; };
+window.deleteMaterial = async function(id) {
+  const m = db.materials.find(x=>x.id===id);
+  if (!m || role!=="admin") return;
+  if (!confirm("Remover este material do painel? O registro será marcado como removido no banco.")) return;
+  const {error} = await supabase.from("materials").update({status:"removed"}).eq("id",m._uuid);
+  if (error) { fail("Não foi possível remover o material: "+error.message); return; }
+  db.materials = db.materials.filter(x=>x.id!==id);
+  closeModal(); render(); setNotice("Material marcado como removido.");
+};
+window.team = function() {
+  return header("ACESSOS E PERMISSÕES","Equipe","Convide analistas por e-mail e acompanhe os perfis cadastrados.",'<button class="btn primary" onclick="userModal()">＋ Convidar analista</button>')+
+  '<div class="notice">O convite é enviado pelo Supabase. O analista define a própria senha pelo link recebido. Nenhuma senha é criada ou armazenada neste painel.</div>'+
+  '<div class="tablewrap"><table class="table"><thead><tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Status</th></tr></thead><tbody>'+
+  db.users.map(u=>'<tr><td><strong>'+u.name+'</strong></td><td>'+u.username+'</td><td>'+u.role+'</td><td><span class="pill green">Ativo</span></td></tr>').join("")+
+  '</tbody></table></div>';
+};
+window.userModal = function() {
+  openModal("Convidar analista",'<form id="inviteform"><div class="formgrid"><div class="formfield full"><label>Nome completo</label><input name="full_name" required></div><div class="formfield full"><label>E-mail do analista</label><input name="email" type="email" required></div></div><div class="notice">O Supabase enviará um convite para o e-mail informado. O novo perfil será criado com permissão de analista.</div><div class="modalactions"><button type="button" class="btn" onclick="closeModal()">Cancelar</button><button class="btn primary" id="invite-submit">Enviar convite</button></div></form>');
+  document.getElementById("inviteform").onsubmit=async(e)=>{
+    e.preventDefault(); const f=new FormData(e.target); const button=document.getElementById("invite-submit");
+    button.disabled=true; button.textContent="Enviando…";
+    try {
+      const result=await invokeTeam({action:"invite",full_name:f.get("full_name"),email:f.get("email")});
+      closeModal(); setNotice("Convite enviado para "+result.email+". O acesso ficará disponível após o analista aceitar o convite.");
+    } catch(error) { fail("Não foi possível enviar o convite: "+(error.message||"erro")); button.disabled=false; button.textContent="Enviar convite"; }
+  };
+};
 async function showAuthenticated(session) {
-  const { data: profile, error } = await supabase.from("profiles").select("full_name, role, active").eq("id", session.user.id).single();
-  if (error || !profile || !profile.active) {
+  currentUser=session.user;
+  try { await loadWorkspace(); }
+  catch(error) {
     await supabase.auth.signOut();
-    errorBox.textContent = "Não foi possível validar seu perfil ativo. Procure a administradora.";
+    authscreen.style.display="grid";
+    fail("Não foi possível carregar os dados do perfil: "+(error.message||"erro"));
     return;
   }
-  authscreen.style.display = "none";
-  app.style.display = "flex";
-  document.getElementById("roleSelect").value = profile.role;
-  document.getElementById("roleSelect").disabled = true;
-  document.getElementById("avatar").textContent = profile.role === "admin" ? "AD" : "AN";
-  document.querySelector(".topright").insertAdjacentHTML("beforeend", '<button class="btn small" id="signout">Sair</button>');
-  document.getElementById("signout").onclick = async () => { await supabase.auth.signOut(); location.reload(); };
-  document.getElementById("backendnotice").textContent = "Conta autenticada como " + (profile.role === "admin" ? "administradora" : "analista") + ". A interface operacional ainda usa dados demonstrativos locais; a sincronização de materiais, análises e movimentações com o banco está em desenvolvimento. Não cadastre informações reais.";
+  authscreen.style.display="none";
+  app.style.display="flex";
+  document.getElementById("roleSelect").value=role;
+  document.getElementById("roleSelect").disabled=true;
+  document.getElementById("avatar").textContent=role==="admin"?"AD":"AN";
+  const top=document.querySelector(".topright");
+  if (!document.getElementById("signout")) top.insertAdjacentHTML("beforeend",'<button class="btn small" id="signout">Sair</button>');
+  document.getElementById("signout").onclick=async()=>{await supabase.auth.signOut();location.reload();};
+  document.querySelector(".sidebottom").innerHTML="Conta autenticada<br>Dados sincronizados com o Supabase";
 }
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  submit.disabled = true; submit.textContent = "Entrando…"; errorBox.textContent = "";
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: document.getElementById("auth-email").value.trim(),
-    password: document.getElementById("auth-password").value
+form.addEventListener("submit",async(event)=>{
+  event.preventDefault(); submit.disabled=true; submit.textContent="Entrando…"; errorBox.textContent="";
+  const {data,error}=await supabase.auth.signInWithPassword({
+    email:document.getElementById("auth-email").value.trim(),
+    password:document.getElementById("auth-password").value
   });
-  if (error) {
-    errorBox.textContent = "Não foi possível entrar. Confira o e-mail e a senha ou redefina sua senha no Supabase.";
-    submit.disabled = false; submit.textContent = "Entrar"; return;
-  }
-  await showAuthenticated(data.session);
-  submit.disabled = false; submit.textContent = "Entrar";
+  if(error){errorBox.textContent="Não foi possível entrar. Confira o e-mail e a senha.";submit.disabled=false;submit.textContent="Entrar";return;}
+  await showAuthenticated(data.session); submit.disabled=false;submit.textContent="Entrar";
 });
-const { data: { session } } = await supabase.auth.getSession();
-if (session) await showAuthenticated(session);
+supabase.auth.onAuthStateChange((event,session)=>{
+  if(event==="SIGNED_OUT"){app.style.display="none";authscreen.style.display="grid";}
+});
+const {data:{session}}=await supabase.auth.getSession();
+if(session) await showAuthenticated(session);
 </script>
 </body></html>
