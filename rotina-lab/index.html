@@ -214,13 +214,12 @@ function materialPayload(m) {
 }
 function analysisPayload(m,a) {
   if (!a._uuid) a._uuid = crypto.randomUUID();
-  const assigned = db.users.find(u=>u.name===a.owner);
   return {
     id:a._uuid,material_id:m._uuid,analysis_name:a.name,
-    assigned_to:assigned?assigned._uuid:null,
+    assigned_to:a.assignedTo||null,
     status:statusToDb[a.status]||"waiting",
-    occurrence_type:occurrenceToDb[a.issue]||null,
-    occurrence_notes:a.issue||null,analyst_notes:a.notes||null,
+    occurrence_type:a.issue||null,
+    occurrence_notes:occurrenceFromDb[a.issue]||null,analyst_notes:a.notes||null,
     started_at:a.start?new Date(a.start).toISOString():null,
     completed_at:a.end?new Date(a.end).toISOString():null,
     duration_seconds:a.start&&a.end?Math.max(0,Math.round((a.end-a.start)/1000)):null,
