@@ -1,5 +1,4 @@
-// Syntax smoke-test generated from the published inline application logic.
-// This file is a development aid only; it is not loaded by the application.
+// Development-only syntax fixture; not loaded by the application.
 
 let db={materials:[],users:[],history:[]};
 let role="admin",page="dashboard";
