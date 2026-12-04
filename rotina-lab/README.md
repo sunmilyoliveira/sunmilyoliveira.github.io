@@ -55,7 +55,7 @@ O MVP não prova essas hipóteses apenas por estar publicado. Elas precisam ser 
 
 ## 5. Escopo do MVP
 
-### Fluxos e componentes já desenvolvidos no projeto
+### Fluxos representados na implementação (ainda sujeitos à homologação)
 - Interface web responsiva com navegação para desktop e celular.
 - Tela de autenticação integrada ao Supabase Auth.
 - Perfil de acesso carregado do cadastro de perfis.
@@ -176,7 +176,7 @@ O repositório acima também contém o portfólio da autora; o código específi
 
 ## 11. Validação e estado atual
 
-A aplicação está publicada e a estrutura do banco, autenticação, tabelas e políticas RLS foram inspecionadas. Foram executadas simulações controladas em transações revertidas; os registros operacionais permaneceram vazios ao final dessas verificações.
+A aplicação tem uma versão publicada. A estrutura do banco, autenticação, tabelas e políticas RLS foram inspecionadas. Foram executadas simulações controladas de inserção em transações revertidas; as simulações de material, análise e movimentação foram aceitas, mas a inserção de evento foi bloqueada pela política RLS no teste administrativo. Os registros de teste foram revertidos.
 
 Em 4 de dezembro de 2026, a última consulta ao banco confirmou:
 - Materiais: 0
@@ -186,7 +186,7 @@ Em 4 de dezembro de 2026, a última consulta ao banco confirmou:
 
 A autora informou ter feito testes exploratórios da interface. Ainda não há evidência documentada de um piloto com cliente real, de uma conta de analista convidada e validada em todos os fluxos, nem de homologação operacional completa. O checklist final inclui conferir convite e aceite de analista, cadastro/edição após recarregar, atribuição, início/conclusão, ocorrências, movimentações, comportamento em dispositivos diferentes, atualização/offline e teste de autorização negativo.
 
-**Não usar dados reais, sigilosos ou rastreáveis de lotes e empresas até a conclusão desses testes.** O MVP é uma ferramenta de organização de fluxo e não é um sistema validado para registros regulados de Controle de Qualidade.
+**Atenção:** cadastro, edição, atribuição, movimentação, status, convite e gravação em conjunto ainda não foram homologados de ponta a ponta pela interface. Não usar dados reais, sigilosos ou rastreáveis de lotes e empresas até a conclusão desses testes. O MVP é uma ferramenta de organização de fluxo e não é um sistema validado para registros regulados de Controle de Qualidade.
 
 ## 12. Próximas etapas
 
