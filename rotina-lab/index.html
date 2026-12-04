@@ -243,10 +243,6 @@ async function persistWorkspace() {
       const payload=materialPayload(m);
       const {error}=await supabase.from("materials").upsert(payload,{onConflict:"id"});
       if(error)throw error;
-      if(m._lastLocation&&m._lastLocation!==payload.location){
-        const {error:movementError}=await supabase.from("material_movements").insert({material_id:m._uuid,from_location:m._lastLocation,to_location:payload.location,quantity_moved:m.tracking==="Quantidade"?Number(m.qty||1):1,notes:"Movimentação registrada no painel.",moved_by:currentUser.id});
-        if(movementError)throw movementError;
-      }
       m._lastLocation=payload.location;
       for(const a of m.analyses){
         const row=analysisPayload(m,a);
@@ -259,15 +255,16 @@ async function persistWorkspace() {
   }catch(error){lastPersistenceError=error;fail("Não foi possível salvar no banco: "+(error.message||"erro de conexão")+". A alteração não foi confirmada.");return false;}
   finally{syncing=false;}
 }
-window.save = function(){ syncQueue = syncQueue.then(()=>persistWorkspace()); return syncQueue; };
+window.save = function(){syncQueue=syncQueue.then(()=>persistWorkspace());return syncQueue;};
 window.deleteMaterial = async function(id) {
-  const m = db.materials.find(x=>x.id===id);
-  if (!m || role!=="admin") return;
-  if (!confirm("Remover este material do painel? O registro será marcado como removido no banco.")) return;
-  const {error} = await supabase.from("materials").update({status:"removed"}).eq("id",m._uuid);
-  if (error) { fail("Não foi possível remover o material: "+error.message); return; }
-  db.materials = db.materials.filter(x=>x.id!==id);
-  closeModal(); render(); setNotice("Material marcado como removido.");
+  const m=db.materials.find(x=>x.id===id);
+  if(!m||role!=="admin")return;
+  if(!confirm("Remover este material? O registro será marcado como removido."))return;
+  try{
+    const {data,error}=await supabase.from("materials").update({status:"removed"}).eq("id",m._uuid).select("id").maybeSingle();
+    if(error)throw error;if(!data)throw new Error("Material não encontrado ou operação não autorizada.");
+    db.materials=db.materials.filter(x=>x.id!==id);closeModal();render();setNotice("Material removido no Supabase.");
+  }catch(error){fail("Não foi possível remover o material: "+(error.message||"erro"));}
 };
 window.team = function() {
   return header("ACESSOS E PERMISSÕES","Equipe","Convide analistas por e-mail e acompanhe os perfis cadastrados.",'<button class="btn primary" onclick="userModal()">＋ Convidar analista</button>')+
