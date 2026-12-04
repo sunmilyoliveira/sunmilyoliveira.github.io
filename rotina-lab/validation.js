@@ -1,6 +1,3 @@
-// Development-only validation fixture. Not loaded in the application.
-// Development-only syntax fixture; not loaded by the application.
-
 let db={materials:[],users:[],history:[]};
 let role="admin",page="dashboard";
 let currentUser=null,currentProfile=null,syncing=false,syncQueue=Promise.resolve(),lastPersistenceError=null,localId=0;
