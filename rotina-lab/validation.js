@@ -1,3 +1,4 @@
+(async function(){
 let db={materials:[],users:[],history:[]};
 let role="admin",page="dashboard";
 let currentUser=null,currentProfile=null,syncing=false,syncQueue=Promise.resolve(),lastPersistenceError=null,localId=0;
@@ -36,3 +37,5 @@ function openModal(title,body){document.getElementById("modaltitle").textContent
 document.getElementById("roleSelect").onchange=e=>{role=e.target.value;page=role==="admin"?"dashboard":"mytasks";render()};
 render();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
+
+})();
