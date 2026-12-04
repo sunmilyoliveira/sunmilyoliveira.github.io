@@ -56,7 +56,7 @@ const seed={materials:[
 ],users:[{id:1,name:"Ana Costa",username:"ana.costa",password:"demo123"},{id:2,name:"Bruno Lima",username:"bruno.lima",password:"demo123"}],history:[]};
 let db=JSON.parse(localStorage.getItem("rotinalab-db")||"null")||seed;
 let role="admin",page="dashboard";
-function save(){localStorage.setItem("rotinalab-db",JSON.stringify(db))}
+function save(){if(typeof window.save==="function")window.save()}
 const navAdmin=[["dashboard","▦","Visão geral"],["materials","▤","Materiais"],["flow","⇄","Estoque e fluxo"],["team","♙","Equipe"],["stats","▥","Estatísticas"]];
 const navAnalyst=[["mytasks","☑","Minha rotina"]];
 function nav(){let items=role==="admin"?navAdmin:navAnalyst;document.getElementById("sidenav").innerHTML=items.map(x=>`<button class="${page===x[0]?"active":""}" onclick="go('${x[0]}')"><span class="ico">${x[1]}</span>${x[2]}</button>`).join("");document.getElementById("bottomnav").innerHTML=items.map(x=>`<button class="${page===x[0]?"active":""}" onclick="go('${x[0]}')"><span>${x[1]}</span>${x[2]}</button>`).join("");}
