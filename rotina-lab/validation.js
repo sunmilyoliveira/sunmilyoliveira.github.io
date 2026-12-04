@@ -38,4 +38,3 @@ document.getElementById("roleSelect").onchange=e=>{role=e.target.value;page=role
 render();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
 
-})();
