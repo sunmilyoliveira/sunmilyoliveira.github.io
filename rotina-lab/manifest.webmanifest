@@ -1,0 +1,18 @@
+{
+  "name": "Rotina Lab — Gestão da rotina laboratorial",
+  "short_name": "Rotina Lab",
+  "description": "Organização operacional da rotina de laboratórios de Controle de Qualidade.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f7f5",
+  "theme_color": "#123d3a",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
